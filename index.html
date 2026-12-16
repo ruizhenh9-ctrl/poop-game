@@ -7,7 +7,7 @@
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
-    background: #1a1a2e;
+    background: radial-gradient(circle at 50% 0%, #2a1b4e 0%, #120e24 60%, #0a0814 100%);
     color: #eee;
     font-family: system-ui, sans-serif;
     display: flex;
@@ -20,21 +20,37 @@
     touch-action: none;
     padding: 10px;
   }
-  h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
+  h1 {
+    margin: 0 0 8px;
+    font-size: 22px;
+    font-weight: 800;
+    background: linear-gradient(90deg, #fbbf24, #f472b6, #38bdf8);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    text-shadow: 0 0 18px rgba(244,114,182,0.25);
+  }
   .hud {
     display: flex;
     gap: 24px;
     margin-bottom: 10px;
     font-size: 15px;
   }
-  .hud span { color: #fbbf24; font-weight: 700; }
+  .hud span { color: #fbbf24; font-weight: 800; }
+  #score.bump { animation: bump 0.18s ease-out; }
+  @keyframes bump {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.45); color: #fff; }
+    100% { transform: scale(1); }
+  }
   canvas {
-    background: #16213e;
-    border: 2px solid #333;
-    border-radius: 8px;
+    background: #0b1026;
+    border: 2px solid rgba(255,255,255,0.15);
+    border-radius: 14px;
     display: block;
     max-width: 100%;
     height: auto;
+    box-shadow: 0 0 30px rgba(56,189,248,0.18), 0 10px 30px rgba(0,0,0,0.55);
   }
   .controls {
     margin-top: 12px;
@@ -42,20 +58,24 @@
     gap: 12px;
   }
   button {
-    background: #2a2a3a;
+    background: linear-gradient(180deg, #3a3a5a, #26263c);
     color: #eee;
-    border: 1px solid #444;
-    border-radius: 6px;
-    padding: 8px 18px;
+    border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 8px;
+    padding: 8px 20px;
     font-size: 14px;
     cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.35);
+    transition: transform 0.08s ease, filter 0.15s ease;
   }
-  button:hover { background: #3a3a4a; }
-  .tip { margin-top: 8px; font-size: 12px; color: #888; text-align: center; }
+  button:hover { filter: brightness(1.15); }
+  button:active { transform: scale(0.95); }
+  .tip { margin-top: 8px; font-size: 12px; color: #8b8fb0; text-align: center; }
   .overlay {
     position: fixed;
     inset: 0;
-    background: rgba(0,0,0,0.75);
+    background: rgba(5,5,15,0.8);
+    backdrop-filter: blur(4px);
     display: none;
     align-items: center;
     justify-content: center;
@@ -64,8 +84,13 @@
     z-index: 10;
   }
   .overlay.show { display: flex; }
-  .overlay h2 { margin: 0; font-size: 28px; }
-  .overlay p { margin: 0; color: #aaa; }
+  .overlay h2 {
+    margin: 0;
+    font-size: 30px;
+    color: #f472b6;
+    text-shadow: 0 0 20px rgba(244,114,182,0.6);
+  }
+  .overlay p { margin: 0; color: #cbd5e1; }
 </style>
 </head>
 <body>
@@ -100,43 +125,87 @@ const restartBtn = document.getElementById('restartBtn');
 const W = canvas.width;
 const H = canvas.height;
 
-let player, poops, score, best, running, lastTime, timeAcc, keys;
+let player, poops, particles, stars, score, best, running, lastTime, timeAcc, keys, shake, tick;
+let buildings = [];
 
 best = Number(localStorage.getItem('poopBestHard') || 0);
 bestEl.textContent = best;
 
+function initStars() {
+  stars = [];
+  for (let i = 0; i < 45; i++) {
+    stars.push({
+      x: Math.random() * W,
+      y: Math.random() * H * 0.65,
+      r: Math.random() * 1.6 + 0.4,
+      phase: Math.random() * Math.PI * 2,
+      speed: 0.5 + Math.random() * 1.5
+    });
+  }
+}
+
+function initBuildings() {
+  buildings = [];
+  let x = -10;
+  while (x < W + 20) {
+    const bw = 26 + Math.random() * 34;
+    const bh = 40 + Math.random() * 80;
+    buildings.push({ x, w: bw, h: bh });
+    x += bw + 2;
+  }
+}
+
 function init() {
-  // 角色稍微變小一點，增加難度
-  player = { x: W / 2 - 18, y: H - 58, w: 36, h: 44, speed: 5.5 };
+  player = { x: W / 2 - 18, y: H - 58, w: 36, h: 44, speed: 5.5, sway: 0 };
   poops = [];
+  particles = [];
   score = 0;
   running = true;
   timeAcc = 0;
+  shake = 0;
+  tick = 0;
   keys = { left: false, right: false };
   scoreEl.textContent = 0;
   overlay.classList.remove('show');
+  initStars();
+  initBuildings();
   lastTime = performance.now();
   requestAnimationFrame(loop);
 }
 
 function spawnPoop() {
   const size = 16 + Math.random() * 16;
-  // 基礎速度變快，後期依分數加速
   poops.push({
     x: Math.random() * (W - size),
     y: -size,
     size,
-    speed: 3.2 + Math.random() * 2.5 + score / 120
+    speed: 3.2 + Math.random() * 2.5 + score / 120,
+    trail: []
   });
 }
 
+function addParticles(x, y, color, count) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 1 + Math.random() * 3.5;
+    particles.push({
+      x, y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp - 1,
+      life: 1,
+      color
+    });
+  }
+}
+
 function update(dt) {
+  tick += dt / 16;
   if (keys.left) player.x -= player.speed;
   if (keys.right) player.x += player.speed;
   player.x = Math.max(0, Math.min(W - player.w, player.x));
+  player.sway = (keys.left || keys.right) ? Math.sin(tick * 0.35) * 0.12 : 0;
 
   timeAcc += dt;
-  // 生成間隔變短
   const interval = Math.max(110, 420 - score * 4);
   if (timeAcc > interval) {
     timeAcc = 0;
@@ -147,11 +216,17 @@ function update(dt) {
     const p = poops[i];
     p.y += p.speed * dt / 16;
 
+    p.trail.push({ x: p.x + p.size / 2, y: p.y + p.size / 2 });
+    if (p.trail.length > 5) p.trail.shift();
+
     const px = p.x + p.size / 2;
     const py = p.y + p.size / 2;
     const cx = Math.max(player.x, Math.min(px, player.x + player.w));
     const cy = Math.max(player.y, Math.min(py, player.y + player.h));
     if (Math.hypot(px - cx, py - cy) < p.size / 2) {
+      addParticles(px, py, '#8b5a2b', 26);
+      addParticles(px, py, '#fbbf24', 10);
+      shake = 14;
       return gameOver();
     }
 
@@ -159,6 +234,9 @@ function update(dt) {
       poops.splice(i, 1);
       score += 1;
       scoreEl.textContent = score;
+      scoreEl.classList.remove('bump');
+      void scoreEl.offsetWidth;
+      scoreEl.classList.add('bump');
       if (score > best) {
         best = score;
         bestEl.textContent = best;
@@ -166,23 +244,97 @@ function update(dt) {
       }
     }
   }
+
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const pt = particles[i];
+    pt.x += pt.vx * dt / 16;
+    pt.y += pt.vy * dt / 16;
+    pt.vy += 0.12;
+    pt.life -= dt / 500;
+    if (pt.life <= 0) particles.splice(i, 1);
+  }
+
+  if (shake > 0) shake = Math.max(0, shake - dt / 25);
+}
+
+function drawBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#0b1026');
+  g.addColorStop(0.55, '#1b1440');
+  g.addColorStop(1, '#2a1b4e');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  const mg = ctx.createRadialGradient(W - 70, 70, 5, W - 70, 70, 70);
+  mg.addColorStop(0, 'rgba(255,245,200,0.35)');
+  mg.addColorStop(1, 'rgba(255,245,200,0)');
+  ctx.fillStyle = mg;
+  ctx.fillRect(W - 160, -20, 180, 180);
+  ctx.fillStyle = '#fff7d6';
+  ctx.beginPath();
+  ctx.arc(W - 70, 70, 22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f1e7b8';
+  ctx.beginPath();
+  ctx.arc(W - 76, 64, 5, 0, Math.PI * 2);
+  ctx.arc(W - 63, 76, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  stars.forEach(s => {
+    const a = 0.35 + 0.65 * Math.abs(Math.sin(tick * 0.02 * s.speed + s.phase));
+    ctx.fillStyle = `rgba(255,255,255,${a})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.fillStyle = '#0e0b22';
+  buildings.forEach(b => {
+    ctx.fillRect(b.x, H - b.h, b.w, b.h);
+    ctx.fillStyle = 'rgba(251,191,36,0.55)';
+    for (let wy = H - b.h + 8; wy < H - 8; wy += 14) {
+      for (let wx = b.x + 5; wx < b.x + b.w - 6; wx += 11) {
+        if ((wx * 7 + wy * 13) % 5 === 0) {
+          ctx.fillRect(wx, wy, 4, 6);
+        }
+      }
+    }
+    ctx.fillStyle = '#0e0b22';
+  });
+
+  const fg = ctx.createLinearGradient(0, H - 40, 0, H);
+  fg.addColorStop(0, 'rgba(56,189,248,0)');
+  fg.addColorStop(1, 'rgba(56,189,248,0.18)');
+  ctx.fillStyle = fg;
+  ctx.fillRect(0, H - 40, W, 40);
 }
 
 function drawPoop(x, y, size) {
   const r = size / 2;
-  ctx.fillStyle = '#6b4423';
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.5)';
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetY = 3;
+  ctx.fillStyle = '#7a4f26';
   ctx.beginPath(); ctx.arc(x, y + r * 0.5, r, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(x, y, r * 0.72, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(x, y - r * 0.42, r * 0.45, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.beginPath();
+  ctx.arc(x - r * 0.25, y - r * 0.15, r * 0.18, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.fillStyle = '#fff';
   ctx.beginPath();
-  ctx.arc(x - r * 0.22, y + r * 0.1, r * 0.12, 0, Math.PI * 2);
-  ctx.arc(x + r * 0.22, y + r * 0.1, r * 0.12, 0, Math.PI * 2);
+  ctx.arc(x - r * 0.22, y + r * 0.1, r * 0.13, 0, Math.PI * 2);
+  ctx.arc(x + r * 0.22, y + r * 0.1, r * 0.13, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#000';
+  ctx.fillStyle = '#111';
   ctx.beginPath();
-  ctx.arc(x - r * 0.22, y + r * 0.1, r * 0.06, 0, Math.PI * 2);
-  ctx.arc(x + r * 0.22, y + r * 0.1, r * 0.06, 0, Math.PI * 2);
+  ctx.arc(x - r * 0.22, y + r * 0.1, r * 0.065, 0, Math.PI * 2);
+  ctx.arc(x + r * 0.22, y + r * 0.1, r * 0.065, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -190,76 +342,151 @@ function drawPlayer() {
   const px = player.x + player.w / 2;
   const py = player.y + player.h / 2;
 
-  // 雨傘（新造型配件）
-  ctx.strokeStyle = '#fbbf24';
-  ctx.lineWidth = 2;
+  const glow = ctx.createRadialGradient(px, py + 22, 2, px, py + 22, 30);
+  glow.addColorStop(0, 'rgba(56,189,248,0.45)');
+  glow.addColorStop(1, 'rgba(56,189,248,0)');
+  ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.moveTo(px + 14, py - 18);
-  ctx.lineTo(px + 14, py + 16);
-  ctx.stroke();
-  ctx.fillStyle = '#f59e0b';
-  ctx.beginPath();
-  ctx.arc(px + 14, py - 18, 10, Math.PI, 0);
+  ctx.arc(px, py + 22, 30, 0, Math.PI * 2);
   ctx.fill();
 
-  // 身體（紅色披風超人）
-  ctx.fillStyle = '#ef4444';
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.rotate(player.sway);
+
+  ctx.fillStyle = '#dc2626';
   ctx.beginPath();
-  ctx.moveTo(px - 12, py + 6);
-  ctx.lineTo(px + 12, py + 6);
-  ctx.lineTo(px + 9, py + 22);
-  ctx.lineTo(px - 9, py + 22);
+  ctx.moveTo(-10, 4);
+  ctx.quadraticCurveTo(-20, 16, -8, 22);
+  ctx.lineTo(8, 22);
+  ctx.quadraticCurveTo(20, 16, 10, 4);
   ctx.closePath();
   ctx.fill();
 
-  // 頭
+  ctx.fillStyle = '#ef4444';
+  ctx.beginPath();
+  ctx.moveTo(-12, 6);
+  ctx.lineTo(12, 6);
+  ctx.lineTo(9, 22);
+  ctx.lineTo(-9, 22);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#fbbf24';
+  ctx.fillRect(-10, 15, 20, 4);
+
   ctx.fillStyle = '#fde68a';
   ctx.beginPath();
-  ctx.arc(px, py - 8, 12, 0, Math.PI * 2);
+  ctx.arc(0, -8, 12, 0, Math.PI * 2);
   ctx.fill();
 
-  // 安全帽
-  ctx.fillStyle = '#3b82f6';
+  ctx.fillStyle = '#38bdf8';
   ctx.beginPath();
-  ctx.arc(px, py - 10, 12.5, Math.PI, 0);
+  ctx.arc(0, -10, 12.5, Math.PI, 0);
   ctx.fill();
-  ctx.fillRect(px - 15, py - 11, 30, 4);
-
-  // 眼睛
-  ctx.fillStyle = '#000';
+  ctx.fillStyle = '#0ea5e9';
+  ctx.fillRect(-15, -11, 30, 4);
+  ctx.fillStyle = '#fff';
   ctx.beginPath();
-  ctx.arc(px - 4, py - 7, 1.8, 0, Math.PI * 2);
-  ctx.arc(px + 4, py - 7, 1.8, 0, Math.PI * 2);
+  ctx.arc(0, -14, 2.5, 0, Math.PI * 2);
   ctx.fill();
 
-  // 微笑
-  ctx.strokeStyle = '#000';
+  ctx.fillStyle = '#111';
+  ctx.beginPath();
+  ctx.arc(-4, -7, 1.8, 0, Math.PI * 2);
+  ctx.arc(4, -7, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#111';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(px, py - 3, 3, 0.2, Math.PI - 0.2);
+  ctx.arc(0, -3, 3, 0.2, Math.PI - 0.2);
   ctx.stroke();
+
+  const ux = 17;
+  const uy = -18;
+  ctx.save();
+  ctx.shadowColor = 'rgba(251,191,36,0.9)';
+  ctx.shadowBlur = 14;
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(ux, uy);
+  ctx.lineTo(ux, 15);
+  ctx.stroke();
+  ctx.fillStyle = '#f59e0b';
+  ctx.beginPath();
+  ctx.arc(ux, uy, 12, Math.PI, 0);
+  ctx.fill();
+  ctx.restore();
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(ux, uy);
+  ctx.lineTo(ux - 8, uy);
+  ctx.moveTo(ux, uy);
+  ctx.lineTo(ux + 8, uy);
+  ctx.stroke();
+
+  ctx.restore();
 }
 
 function draw() {
-  ctx.fillStyle = '#16213e';
-  ctx.fillRect(0, 0, W, H);
-
-  ctx.fillStyle = 'rgba(255,255,255,0.15)';
-  for (let i = 0; i < 30; i++) {
-    ctx.fillRect((i * 137) % W, (i * 89) % H, 2, 2);
+  ctx.save();
+  if (shake > 0) {
+    ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
   }
+
+  drawBackground();
+
+  poops.forEach(p => {
+    p.trail.forEach((t, i) => {
+      const a = (i + 1) / p.trail.length * 0.35;
+      ctx.fillStyle = `rgba(139,90,43,${a})`;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, p.size * 0.32 * (i + 1) / p.trail.length, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  });
 
   poops.forEach(p => drawPoop(p.x + p.size / 2, p.y + p.size / 2, p.size));
   drawPlayer();
+
+  particles.forEach(pt => {
+    ctx.globalAlpha = Math.max(0, pt.life);
+    ctx.fillStyle = pt.color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  ctx.restore();
 }
 
 function loop(now) {
-  if (!running) return;
+  if (!running) {
+    const dt = Math.min(now - lastTime, 50);
+    lastTime = now;
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt / 16;
+      pt.y += pt.vy * dt / 16;
+      pt.vy += 0.12;
+      pt.life -= dt / 500;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+    if (shake > 0) shake = Math.max(0, shake - dt / 25);
+    draw();
+    if (particles.length > 0 || shake > 0) requestAnimationFrame(loop);
+    return;
+  }
   const dt = Math.min(now - lastTime, 50);
   lastTime = now;
   update(dt);
   draw();
-  if (running) requestAnimationFrame(loop);
+  requestAnimationFrame(loop);
 }
 
 function gameOver() {
@@ -269,7 +496,6 @@ function gameOver() {
   overlay.classList.add('show');
 }
 
-// 鍵盤
 document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === 'arrowleft' || k === 'a') keys.left = true;
@@ -281,7 +507,6 @@ document.addEventListener('keyup', e => {
   if (k === 'arrowright' || k === 'd') keys.right = false;
 });
 
-// 觸控
 function handleTouch(e) {
   e.preventDefault();
   const rect = canvas.getBoundingClientRect();
