@@ -28,14 +28,8 @@
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    text-shadow: 0 0 18px rgba(244,114,182,0.25);
   }
-  .hud {
-    display: flex;
-    gap: 24px;
-    margin-bottom: 10px;
-    font-size: 15px;
-  }
+  .hud { display: flex; gap: 24px; margin-bottom: 10px; font-size: 15px; }
   .hud span { color: #fbbf24; font-weight: 800; }
   #score.bump { animation: bump 0.18s ease-out; }
   @keyframes bump {
@@ -52,11 +46,7 @@
     height: auto;
     box-shadow: 0 0 30px rgba(56,189,248,0.18), 0 10px 30px rgba(0,0,0,0.55);
   }
-  .controls {
-    margin-top: 12px;
-    display: flex;
-    gap: 12px;
-  }
+  .controls { margin-top: 12px; display: flex; gap: 12px; }
   button {
     background: linear-gradient(180deg, #3a3a5a, #26263c);
     color: #eee;
@@ -65,16 +55,13 @@
     padding: 8px 20px;
     font-size: 14px;
     cursor: pointer;
-    box-shadow: 0 4px 12px rgba(0,0,0,0.35);
-    transition: transform 0.08s ease, filter 0.15s ease;
   }
-  button:hover { filter: brightness(1.15); }
   button:active { transform: scale(0.95); }
   .tip { margin-top: 8px; font-size: 12px; color: #8b8fb0; text-align: center; }
   .overlay {
     position: fixed;
     inset: 0;
-    background: rgba(5,5,15,0.8);
+    background: rgba(5,5,15,0.85);
     backdrop-filter: blur(4px);
     display: none;
     align-items: center;
@@ -82,15 +69,52 @@
     flex-direction: column;
     gap: 12px;
     z-index: 10;
+    padding: 20px;
+    text-align: center;
   }
   .overlay.show { display: flex; }
-  .overlay h2 {
-    margin: 0;
-    font-size: 30px;
-    color: #f472b6;
-    text-shadow: 0 0 20px rgba(244,114,182,0.6);
-  }
+  .overlay h2 { margin: 0; font-size: 28px; color: #f472b6; }
   .overlay p { margin: 0; color: #cbd5e1; }
+  #nameInput {
+    padding: 8px 12px;
+    border-radius: 6px;
+    border: 1px solid #555;
+    background: #222;
+    color: #fff;
+    font-size: 15px;
+    width: 180px;
+    text-align: center;
+  }
+  #leaderboardBtn { margin-top: 10px; }
+  .board-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(5,5,15,0.92);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+    padding: 20px;
+  }
+  .board-modal.show { display: flex; }
+  .board-box {
+    background: #1b1440;
+    border: 1px solid #444;
+    border-radius: 12px;
+    padding: 20px;
+    width: 100%;
+    max-width: 320px;
+    color: #eee;
+  }
+  .board-box h3 { margin: 0 0 12px; text-align: center; color: #fbbf24; }
+  .board-list { list-style: none; padding: 0; margin: 0 0 12px; font-size: 15px; }
+  .board-list li {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .board-list li span:last-child { color: #38bdf8; font-weight: 700; }
 </style>
 </head>
 <body>
@@ -102,13 +126,24 @@
   <canvas id="game" width="400" height="500"></canvas>
   <div class="controls">
     <button id="restartBtn">重新開始</button>
+    <button id="leaderboardBtn">🏆 排行榜</button>
   </div>
-  <div class="tip">電腦：← → 或 A D 移動<br>手機：按住畫面左邊往左、右邊往右</div>
+  <div class="tip">電腦：← → 或 A D<br>手機：按住畫面左/右半邊</div>
 
   <div class="overlay" id="overlay">
     <h2 id="overlayTitle">被砸中了！</h2>
     <p id="overlayText"></p>
+    <input id="nameInput" maxlength="10" placeholder="輸入你的名字">
+    <button id="submitScoreBtn">送出分數</button>
     <button id="overlayBtn">再玩一次</button>
+  </div>
+
+  <div class="board-modal" id="boardModal">
+    <div class="board-box">
+      <h3>🏆 排行榜 TOP 10</h3>
+      <ul class="board-list" id="boardList"></ul>
+      <button id="closeBoardBtn" style="width:100%">關閉</button>
+    </div>
   </div>
 
 <script>
@@ -121,12 +156,20 @@ const overlayTitle = document.getElementById('overlayTitle');
 const overlayText = document.getElementById('overlayText');
 const overlayBtn = document.getElementById('overlayBtn');
 const restartBtn = document.getElementById('restartBtn');
+const leaderboardBtn = document.getElementById('leaderboardBtn');
+const boardModal = document.getElementById('boardModal');
+const boardList = document.getElementById('boardList');
+const closeBoardBtn = document.getElementById('closeBoardBtn');
+const nameInput = document.getElementById('nameInput');
+const submitScoreBtn = document.getElementById('submitScoreBtn');
 
 const W = canvas.width;
 const H = canvas.height;
+const BOARD_URL = 'https://jsonblob.com/api/jsonBlob/1344512596795121664'; // 你的排行榜資料位置
 
 let player, poops, particles, stars, score, best, running, lastTime, timeAcc, keys, shake, tick;
 let buildings = [];
+let scoreSubmitted = false;
 
 best = Number(localStorage.getItem('poopBestHard') || 0);
 bestEl.textContent = best;
@@ -134,16 +177,9 @@ bestEl.textContent = best;
 function initStars() {
   stars = [];
   for (let i = 0; i < 45; i++) {
-    stars.push({
-      x: Math.random() * W,
-      y: Math.random() * H * 0.65,
-      r: Math.random() * 1.6 + 0.4,
-      phase: Math.random() * Math.PI * 2,
-      speed: 0.5 + Math.random() * 1.5
-    });
+    stars.push({ x: Math.random() * W, y: Math.random() * H * 0.65, r: Math.random() * 1.6 + 0.4, phase: Math.random() * Math.PI * 2, speed: 0.5 + Math.random() * 1.5 });
   }
 }
-
 function initBuildings() {
   buildings = [];
   let x = -10;
@@ -157,44 +193,26 @@ function initBuildings() {
 
 function init() {
   player = { x: W / 2 - 18, y: H - 58, w: 36, h: 44, speed: 5.5, sway: 0 };
-  poops = [];
-  particles = [];
-  score = 0;
-  running = true;
-  timeAcc = 0;
-  shake = 0;
-  tick = 0;
+  poops = []; particles = []; score = 0; running = true; timeAcc = 0; shake = 0; tick = 0;
   keys = { left: false, right: false };
+  scoreSubmitted = false;
   scoreEl.textContent = 0;
   overlay.classList.remove('show');
-  initStars();
-  initBuildings();
+  initStars(); initBuildings();
   lastTime = performance.now();
   requestAnimationFrame(loop);
 }
 
 function spawnPoop() {
   const size = 16 + Math.random() * 16;
-  poops.push({
-    x: Math.random() * (W - size),
-    y: -size,
-    size,
-    speed: 3.2 + Math.random() * 2.5 + score / 120,
-    trail: []
-  });
+  poops.push({ x: Math.random() * (W - size), y: -size, size, speed: 3.2 + Math.random() * 2.5 + score / 120, trail: [] });
 }
 
 function addParticles(x, y, color, count) {
   for (let i = 0; i < count; i++) {
     const a = Math.random() * Math.PI * 2;
     const sp = 1 + Math.random() * 3.5;
-    particles.push({
-      x, y,
-      vx: Math.cos(a) * sp,
-      vy: Math.sin(a) * sp - 1,
-      life: 1,
-      color
-    });
+    particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1, life: 1, color });
   }
 }
 
@@ -207,20 +225,15 @@ function update(dt) {
 
   timeAcc += dt;
   const interval = Math.max(110, 420 - score * 4);
-  if (timeAcc > interval) {
-    timeAcc = 0;
-    spawnPoop();
-  }
+  if (timeAcc > interval) { timeAcc = 0; spawnPoop(); }
 
   for (let i = poops.length - 1; i >= 0; i--) {
     const p = poops[i];
     p.y += p.speed * dt / 16;
-
     p.trail.push({ x: p.x + p.size / 2, y: p.y + p.size / 2 });
     if (p.trail.length > 5) p.trail.shift();
 
-    const px = p.x + p.size / 2;
-    const py = p.y + p.size / 2;
+    const px = p.x + p.size / 2, py = p.y + p.size / 2;
     const cx = Math.max(player.x, Math.min(px, player.x + player.w));
     const cy = Math.max(player.y, Math.min(py, player.y + player.h));
     if (Math.hypot(px - cx, py - cy) < p.size / 2) {
@@ -229,103 +242,66 @@ function update(dt) {
       shake = 14;
       return gameOver();
     }
-
     if (p.y > H) {
       poops.splice(i, 1);
       score += 1;
       scoreEl.textContent = score;
-      scoreEl.classList.remove('bump');
-      void scoreEl.offsetWidth;
-      scoreEl.classList.add('bump');
-      if (score > best) {
-        best = score;
-        bestEl.textContent = best;
-        localStorage.setItem('poopBestHard', best);
-      }
+      scoreEl.classList.remove('bump'); void scoreEl.offsetWidth; scoreEl.classList.add('bump');
+      if (score > best) { best = score; bestEl.textContent = best; localStorage.setItem('poopBestHard', best); }
     }
   }
 
   for (let i = particles.length - 1; i >= 0; i--) {
     const pt = particles[i];
-    pt.x += pt.vx * dt / 16;
-    pt.y += pt.vy * dt / 16;
-    pt.vy += 0.12;
-    pt.life -= dt / 500;
+    pt.x += pt.vx * dt / 16; pt.y += pt.vy * dt / 16; pt.vy += 0.12; pt.life -= dt / 500;
     if (pt.life <= 0) particles.splice(i, 1);
   }
-
   if (shake > 0) shake = Math.max(0, shake - dt / 25);
 }
 
 function drawBackground() {
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#0b1026');
-  g.addColorStop(0.55, '#1b1440');
-  g.addColorStop(1, '#2a1b4e');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
+  g.addColorStop(0, '#0b1026'); g.addColorStop(0.55, '#1b1440'); g.addColorStop(1, '#2a1b4e');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 
   const mg = ctx.createRadialGradient(W - 70, 70, 5, W - 70, 70, 70);
-  mg.addColorStop(0, 'rgba(255,245,200,0.35)');
-  mg.addColorStop(1, 'rgba(255,245,200,0)');
-  ctx.fillStyle = mg;
-  ctx.fillRect(W - 160, -20, 180, 180);
-  ctx.fillStyle = '#fff7d6';
-  ctx.beginPath();
-  ctx.arc(W - 70, 70, 22, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#f1e7b8';
-  ctx.beginPath();
-  ctx.arc(W - 76, 64, 5, 0, Math.PI * 2);
-  ctx.arc(W - 63, 76, 3.5, 0, Math.PI * 2);
-  ctx.fill();
+  mg.addColorStop(0, 'rgba(255,245,200,0.35)'); mg.addColorStop(1, 'rgba(255,245,200,0)');
+  ctx.fillStyle = mg; ctx.fillRect(W - 160, -20, 180, 180);
+  ctx.fillStyle = '#fff7d6'; ctx.beginPath(); ctx.arc(W - 70, 70, 22, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#f1e7b8'; ctx.beginPath(); ctx.arc(W - 76, 64, 5, 0, Math.PI * 2); ctx.arc(W - 63, 76, 3.5, 0, Math.PI * 2); ctx.fill();
 
   stars.forEach(s => {
     const a = 0.35 + 0.65 * Math.abs(Math.sin(tick * 0.02 * s.speed + s.phase));
     ctx.fillStyle = `rgba(255,255,255,${a})`;
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
   });
 
   ctx.fillStyle = '#0e0b22';
   buildings.forEach(b => {
     ctx.fillRect(b.x, H - b.h, b.w, b.h);
     ctx.fillStyle = 'rgba(251,191,36,0.55)';
-    for (let wy = H - b.h + 8; wy < H - 8; wy += 14) {
-      for (let wx = b.x + 5; wx < b.x + b.w - 6; wx += 11) {
-        if ((wx * 7 + wy * 13) % 5 === 0) {
-          ctx.fillRect(wx, wy, 4, 6);
-        }
-      }
-    }
+    for (let wy = H - b.h + 8; wy < H - 8; wy += 14)
+      for (let wx = b.x + 5; wx < b.x + b.w - 6; wx += 11)
+        if ((wx * 7 + wy * 13) % 5 === 0) ctx.fillRect(wx, wy, 4, 6);
     ctx.fillStyle = '#0e0b22';
   });
 
   const fg = ctx.createLinearGradient(0, H - 40, 0, H);
-  fg.addColorStop(0, 'rgba(56,189,248,0)');
-  fg.addColorStop(1, 'rgba(56,189,248,0.18)');
-  ctx.fillStyle = fg;
-  ctx.fillRect(0, H - 40, W, 40);
+  fg.addColorStop(0, 'rgba(56,189,248,0)'); fg.addColorStop(1, 'rgba(56,189,248,0.18)');
+  ctx.fillStyle = fg; ctx.fillRect(0, H - 40, W, 40);
 }
 
 function drawPoop(x, y, size) {
   const r = size / 2;
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.5)';
-  ctx.shadowBlur = 8;
-  ctx.shadowOffsetY = 3;
+  ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 8; ctx.shadowOffsetY = 3;
   ctx.fillStyle = '#7a4f26';
   ctx.beginPath(); ctx.arc(x, y + r * 0.5, r, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(x, y, r * 0.72, 0, Math.PI * 2); ctx.fill();
   ctx.beginPath(); ctx.arc(x, y - r * 0.42, r * 0.45, 0, Math.PI * 2); ctx.fill();
   ctx.restore();
-
   ctx.fillStyle = 'rgba(255,255,255,0.18)';
-  ctx.beginPath();
-  ctx.arc(x - r * 0.25, y - r * 0.15, r * 0.18, 0, Math.PI * 2);
-  ctx.fill();
-
+  ctx.beginPath(); ctx.arc(x - r * 0.25, y - r * 0.15, r * 0.18, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#fff';
   ctx.beginPath();
   ctx.arc(x - r * 0.22, y + r * 0.1, r * 0.13, 0, Math.PI * 2);
@@ -339,129 +315,59 @@ function drawPoop(x, y, size) {
 }
 
 function drawPlayer() {
-  const px = player.x + player.w / 2;
-  const py = player.y + player.h / 2;
-
+  const px = player.x + player.w / 2, py = player.y + player.h / 2;
   const glow = ctx.createRadialGradient(px, py + 22, 2, px, py + 22, 30);
-  glow.addColorStop(0, 'rgba(56,189,248,0.45)');
-  glow.addColorStop(1, 'rgba(56,189,248,0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(px, py + 22, 30, 0, Math.PI * 2);
-  ctx.fill();
+  glow.addColorStop(0, 'rgba(56,189,248,0.45)'); glow.addColorStop(1, 'rgba(56,189,248,0)');
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(px, py + 22, 30, 0, Math.PI * 2); ctx.fill();
 
-  ctx.save();
-  ctx.translate(px, py);
-  ctx.rotate(player.sway);
+  ctx.save(); ctx.translate(px, py); ctx.rotate(player.sway);
 
   ctx.fillStyle = '#dc2626';
-  ctx.beginPath();
-  ctx.moveTo(-10, 4);
-  ctx.quadraticCurveTo(-20, 16, -8, 22);
-  ctx.lineTo(8, 22);
-  ctx.quadraticCurveTo(20, 16, 10, 4);
-  ctx.closePath();
-  ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-10, 4); ctx.quadraticCurveTo(-20, 16, -8, 22); ctx.lineTo(8, 22); ctx.quadraticCurveTo(20, 16, 10, 4); ctx.closePath(); ctx.fill();
 
   ctx.fillStyle = '#ef4444';
-  ctx.beginPath();
-  ctx.moveTo(-12, 6);
-  ctx.lineTo(12, 6);
-  ctx.lineTo(9, 22);
-  ctx.lineTo(-9, 22);
-  ctx.closePath();
-  ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-12, 6); ctx.lineTo(12, 6); ctx.lineTo(9, 22); ctx.lineTo(-9, 22); ctx.closePath(); ctx.fill();
 
-  ctx.fillStyle = '#fbbf24';
-  ctx.fillRect(-10, 15, 20, 4);
+  ctx.fillStyle = '#fbbf24'; ctx.fillRect(-10, 15, 20, 4);
+  ctx.fillStyle = '#fde68a'; ctx.beginPath(); ctx.arc(0, -8, 12, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#38bdf8'; ctx.beginPath(); ctx.arc(0, -10, 12.5, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#0ea5e9'; ctx.fillRect(-15, -11, 30, 4);
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(0, -14, 2.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(-4, -7, 1.8, 0, Math.PI * 2); ctx.arc(4, -7, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(0, -3, 3, 0.2, Math.PI - 0.2); ctx.stroke();
 
-  ctx.fillStyle = '#fde68a';
-  ctx.beginPath();
-  ctx.arc(0, -8, 12, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#38bdf8';
-  ctx.beginPath();
-  ctx.arc(0, -10, 12.5, Math.PI, 0);
-  ctx.fill();
-  ctx.fillStyle = '#0ea5e9';
-  ctx.fillRect(-15, -11, 30, 4);
-  ctx.fillStyle = '#fff';
-  ctx.beginPath();
-  ctx.arc(0, -14, 2.5, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = '#111';
-  ctx.beginPath();
-  ctx.arc(-4, -7, 1.8, 0, Math.PI * 2);
-  ctx.arc(4, -7, 1.8, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.strokeStyle = '#111';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(0, -3, 3, 0.2, Math.PI - 0.2);
-  ctx.stroke();
-
-  const ux = 17;
-  const uy = -18;
-  ctx.save();
-  ctx.shadowColor = 'rgba(251,191,36,0.9)';
-  ctx.shadowBlur = 14;
-  ctx.strokeStyle = '#fbbf24';
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(ux, uy);
-  ctx.lineTo(ux, 15);
-  ctx.stroke();
-  ctx.fillStyle = '#f59e0b';
-  ctx.beginPath();
-  ctx.arc(ux, uy, 12, Math.PI, 0);
-  ctx.fill();
+  const ux = 17, uy = -18;
+  ctx.save(); ctx.shadowColor = 'rgba(251,191,36,0.9)'; ctx.shadowBlur = 14;
+  ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2.2; ctx.beginPath(); ctx.moveTo(ux, uy); ctx.lineTo(ux, 15); ctx.stroke();
+  ctx.fillStyle = '#f59e0b'; ctx.beginPath(); ctx.arc(ux, uy, 12, Math.PI, 0); ctx.fill();
   ctx.restore();
-
-  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(ux, uy);
-  ctx.lineTo(ux - 8, uy);
-  ctx.moveTo(ux, uy);
-  ctx.lineTo(ux + 8, uy);
-  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(ux, uy); ctx.lineTo(ux - 8, uy); ctx.moveTo(ux, uy); ctx.lineTo(ux + 8, uy); ctx.stroke();
 
   ctx.restore();
 }
 
 function draw() {
   ctx.save();
-  if (shake > 0) {
-    ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
-  }
-
+  if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
   drawBackground();
 
   poops.forEach(p => {
     p.trail.forEach((t, i) => {
       const a = (i + 1) / p.trail.length * 0.35;
       ctx.fillStyle = `rgba(139,90,43,${a})`;
-      ctx.beginPath();
-      ctx.arc(t.x, t.y, p.size * 0.32 * (i + 1) / p.trail.length, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(t.x, t.y, p.size * 0.32 * (i + 1) / p.trail.length, 0, Math.PI * 2); ctx.fill();
     });
   });
-
   poops.forEach(p => drawPoop(p.x + p.size / 2, p.y + p.size / 2, p.size));
   drawPlayer();
 
   particles.forEach(pt => {
     ctx.globalAlpha = Math.max(0, pt.life);
     ctx.fillStyle = pt.color;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2); ctx.fill();
   });
   ctx.globalAlpha = 1;
-
   ctx.restore();
 }
 
@@ -471,10 +377,7 @@ function loop(now) {
     lastTime = now;
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
-      pt.x += pt.vx * dt / 16;
-      pt.y += pt.vy * dt / 16;
-      pt.vy += 0.12;
-      pt.life -= dt / 500;
+      pt.x += pt.vx * dt / 16; pt.y += pt.vy * dt / 16; pt.vy += 0.12; pt.life -= dt / 500;
       if (pt.life <= 0) particles.splice(i, 1);
     }
     if (shake > 0) shake = Math.max(0, shake - dt / 25);
@@ -493,8 +396,78 @@ function gameOver() {
   running = false;
   overlayTitle.textContent = '💩 被砸中了！';
   overlayText.textContent = `分數：${score} · 最高分：${best}`;
+  scoreSubmitted = false;
+  submitScoreBtn.disabled = false;
+  submitScoreBtn.textContent = '送出分數';
   overlay.classList.add('show');
 }
+
+// ===== 排行榜功能 =====
+async function loadBoard() {
+  try {
+    const res = await fetch(BOARD_URL);
+    if (!res.ok) throw new Error('load fail');
+    const data = await res.json();
+    return Array.isArray(data.scores) ? data.scores : [];
+  } catch (e) {
+    console.warn('排行榜載入失敗', e);
+    return [];
+  }
+}
+
+async function saveBoard(scores) {
+  await fetch(BOARD_URL, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ scores })
+  });
+}
+
+async function renderBoard() {
+  boardList.innerHTML = '<li><span>載入中...</span><span></span></li>';
+  let scores = await loadBoard();
+  scores.sort((a, b) => b.score - a.score);
+  scores = scores.slice(0, 10);
+  boardList.innerHTML = '';
+  if (scores.length === 0) {
+    boardList.innerHTML = '<li><span>還沒有人上榜</span><span></span></li>';
+  } else {
+    scores.forEach((item, idx) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span>#${idx + 1} ${item.name}</span><span>${item.score}</span>`;
+      boardList.appendChild(li);
+    });
+  }
+}
+
+async function submitScore() {
+  if (scoreSubmitted) return;
+  const name = nameInput.value.trim().slice(0, 10) || '無名氏';
+  submitScoreBtn.disabled = true;
+  submitScoreBtn.textContent = '儲存中...';
+  try {
+    let scores = await loadBoard();
+    scores.push({ name, score, time: Date.now() });
+    scores.sort((a, b) => b.score - a.score);
+    scores = scores.slice(0, 50);
+    await saveBoard(scores);
+    scoreSubmitted = true;
+    submitScoreBtn.textContent = '已上榜 ✅';
+  } catch (e) {
+    submitScoreBtn.disabled = false;
+    submitScoreBtn.textContent = '送出分數';
+    alert('送出失敗，請稍後再試');
+  }
+}
+
+leaderboardBtn.addEventListener('click', () => {
+  boardModal.classList.add('show');
+  renderBoard();
+});
+closeBoardBtn.addEventListener('click', () => {
+  boardModal.classList.remove('show');
+});
+submitScoreBtn.addEventListener('click', submitScore);
 
 document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
@@ -510,20 +483,17 @@ document.addEventListener('keyup', e => {
 function handleTouch(e) {
   e.preventDefault();
   const rect = canvas.getBoundingClientRect();
-  keys.left = false;
-  keys.right = false;
+  keys.left = false; keys.right = false;
   for (const t of e.touches) {
     const x = t.clientX - rect.left;
-    if (x < rect.width / 2) keys.left = true;
-    else keys.right = true;
+    if (x < rect.width / 2) keys.left = true; else keys.right = true;
   }
 }
 canvas.addEventListener('touchstart', handleTouch, { passive: false });
 canvas.addEventListener('touchmove', handleTouch, { passive: false });
 canvas.addEventListener('touchend', e => {
   e.preventDefault();
-  if (e.touches.length === 0) { keys.left = false; keys.right = false; }
-  else handleTouch(e);
+  if (e.touches.length === 0) { keys.left = false; keys.right = false; } else handleTouch(e);
 }, { passive: false });
 canvas.addEventListener('touchcancel', () => { keys.left = false; keys.right = false; });
 
