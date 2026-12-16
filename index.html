@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>躲大便</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    background: #1a1a2e;
+    color: #eee;
+    font-family: system-ui, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    margin: 0;
+    user-select: none;
+    touch-action: none;
+    padding: 10px;
+  }
+  h1 { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
+  .hud {
+    display: flex;
+    gap: 24px;
+    margin-bottom: 10px;
+    font-size: 15px;
+  }
+  .hud span { color: #fbbf24; font-weight: 700; }
+  canvas {
+    background: #16213e;
+    border: 2px solid #333;
+    border-radius: 8px;
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+  .controls {
+    margin-top: 12px;
+    display: flex;
+    gap: 12px;
+  }
+  button {
+    background: #2a2a3a;
+    color: #eee;
+    border: 1px solid #444;
+    border-radius: 6px;
+    padding: 8px 18px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  button:hover { background: #3a3a4a; }
+  .tip { margin-top: 8px; font-size: 12px; color: #888; text-align: center; }
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.75);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 12px;
+    z-index: 10;
+  }
+  .overlay.show { display: flex; }
+  .overlay h2 { margin: 0; font-size: 28px; }
+  .overlay p { margin: 0; color: #aaa; }
+</style>
+</head>
+<body>
+  <h1>💩 躲大便</h1>
+  <div class="hud">
+    <div>分數：<span id="score">0</span></div>
+    <div>最高分：<span id="best">0</span></div>
+  </div>
+  <canvas id="game" width="400" height="500"></canvas>
+  <div class="controls">
+    <button id="restartBtn">重新開始</button>
+  </div>
+  <div class="tip">電腦：← → 或 A D 移動<br>手機：按住畫面左邊往左、右邊往右</div>
+
+  <div class="overlay" id="overlay">
+    <h2 id="overlayTitle">被砸中了！</h2>
+    <p id="overlayText"></p>
+    <button id="overlayBtn">再玩一次</button>
+  </div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const bestEl = document.getElementById('best');
+const overlay = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlayTitle');
+const overlayText = document.getElementById('overlayText');
+const overlayBtn = document.getElementById('overlayBtn');
+const restartBtn = document.getElementById('restartBtn');
+
+const W = canvas.width;
+const H = canvas.height;
+
+let player, poops, score, best, running, lastTime, timeAcc, keys;
+
+best = Number(localStorage.getItem('poopBest') || 0);
+bestEl.textContent = best;
+
+function init() {
+  player = { x: W / 2 - 20, y: H - 60, w: 40, h: 40, speed: 5 };
+  poops = [];
+  score = 0;
+  running = true;
+  timeAcc = 0;
+  keys = { left: false, right: false };
+  scoreEl.textContent = 0;
+  overlay.classList.remove('show');
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+}
+
+function spawnPoop() {
+  const size = 18 + Math.random() * 14;
+  poops.push({
+    x: Math.random() * (W - size),
+    y: -size,
+    size,
+    speed: 2 + Math.random() * 2 + score / 200
+  });
+}
+
+function update(dt) {
+  if (keys.left) player.x -= player.speed;
+  if (keys.right) player.x += player.speed;
+  player.x = Math.max(0, Math.min(W - player.w, player.x));
+
+  timeAcc += dt;
+  const interval = Math.max(180, 600 - score * 0.5);
+  if (timeAcc > interval) {
+    timeAcc = 0;
+    spawnPoop();
+  }
+
+  for (let i = poops.length - 1; i >= 0; i--) {
+    const p = poops[i];
+    p.y += p.speed * dt / 16;
+
+    const px = p.x + p.size / 2;
+    const py = p.y + p.size / 2;
+    const cx = Math.max(player.x, Math.min(px, player.x + player.w));
+    const cy = Math.max(player.y, Math.min(py, player.y + player.h));
+    if (Math.hypot(px - cx, py - cy) < p.size / 2) {
+      return gameOver();
+    }
+
+    if (p.y > H) {
+      poops.splice(i, 1);
+      score += 1;
+      scoreEl.textContent = score;
+      if (score > best) {
+        best = score;
+        bestEl.textContent = best;
+        localStorage.setItem('poopBest', best);
+      }
+    }
+  }
+}
+
+function drawPoop(x, y, size) {
+  const r = size / 2;
+  ctx.fillStyle = '#6b4423';
+  ctx.beginPath(); ctx.arc(x, y + r * 0.5, r, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x, y, r * 0.72, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x, y - r * 0.42, r * 0.45, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(x - r * 0.22, y + r * 0.1, r * 0.12, 0, Math.PI * 2);
+  ctx.arc(x + r * 0.22, y + r * 0.1, r * 0.12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.arc(x - r * 0.22, y + r * 0.1, r * 0.06, 0, Math.PI * 2);
+  ctx.arc(x + r * 0.22, y + r * 0.1, r * 0.06, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function draw() {
+  ctx.fillStyle = '#16213e';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.15)';
+  for (let i = 0; i < 30; i++) {
+    ctx.fillRect((i * 137) % W, (i * 89) % H, 2, 2);
+  }
+
+  poops.forEach(p => drawPoop(p.x + p.size / 2, p.y + p.size / 2, p.size));
+
+  const px = player.x + player.w / 2;
+  const py = player.y + player.h / 2;
+  ctx.fillStyle = '#38bdf8';
+  ctx.beginPath(); ctx.arc(px, py - 6, 13, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#0ea5e9';
+  ctx.fillRect(px - 12, py + 6, 24, 18);
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(px - 5, py - 8, 3, 0, Math.PI * 2);
+  ctx.arc(px + 5, py - 8, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#000';
+  ctx.beginPath();
+  ctx.arc(px - 5, py - 8, 1.5, 0, Math.PI * 2);
+  ctx.arc(px + 5, py - 8, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function loop(now) {
+  if (!running) return;
+  const dt = Math.min(now - lastTime, 50);
+  lastTime = now;
+  update(dt);
+  draw();
+  if (running) requestAnimationFrame(loop);
+}
+
+function gameOver() {
+  running = false;
+  overlayTitle.textContent = '💩 被砸中了！';
+  overlayText.textContent = `分數：${score} · 最高分：${best}`;
+  overlay.classList.add('show');
+}
+
+// 鍵盤
+document.addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') keys.left = true;
+  if (k === 'arrowright' || k === 'd') keys.right = true;
+});
+document.addEventListener('keyup', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'arrowleft' || k === 'a') keys.left = false;
+  if (k === 'arrowright' || k === 'd') keys.right = false;
+});
+
+// 觸控：按住畫面左半邊往左、右半邊往右
+function handleTouch(e) {
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  keys.left = false;
+  keys.right = false;
+  for (const t of e.touches) {
+    const x = t.clientX - rect.left;
+    if (x < rect.width / 2) keys.left = true;
+    else keys.right = true;
+  }
+}
+canvas.addEventListener('touchstart', handleTouch, { passive: false });
+canvas.addEventListener('touchmove', handleTouch, { passive: false });
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  if (e.touches.length === 0) { keys.left = false; keys.right = false; }
+  else handleTouch(e);
+}, { passive: false });
+canvas.addEventListener('touchcancel', () => { keys.left = false; keys.right = false; });
+
+restartBtn.addEventListener('click', init);
+overlayBtn.addEventListener('click', init);
+
+init();
+</script>
+</body>
+</html>
